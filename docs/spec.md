@@ -6,13 +6,17 @@
 
 ## Problem
 
-Developers run coding agents (Codex, Claude Code, Cursor, Gemini CLI, …) on their own machines with broad shell and file access. In 2026 surveys, prompt injection is the #2 developer pain with AI tooling (per analyses of ~1000 developer posts), and agents are documented misreporting what they did. Observability tools (LangSmith, Braintrust, …) watch agent behavior; almost nothing *enforces* boundaries locally. There is no lightweight, agent-agnostic way to:
+Developers run coding agents (Codex, Claude Code, Cursor, Gemini CLI, …) on their own machines with broad shell and file access. Each agent brings its own sandbox, approval prompts, hooks, rules, and logs. Those controls disappear or change semantics when the developer switches agents, and coarse sandboxes cannot express project intent such as "never publish this package" or "never execute content fetched from a new domain." The policy belongs to the agent instead of the developer and project.
+
+hardno is a portable local runtime authority layer: one project policy enforced across agents, with a local receipt tied to every policy decision. It addresses three concrete needs:
 
 1. Block a dangerous action before it runs (the hard "no").
-2. Keep a trustworthy local record of everything an agent actually did.
-3. Notice when an action pattern looks like it came from injected content.
+2. Keep a trustworthy local record of every intercepted policy decision.
+3. Notice when a sequence of intercepted actions looks like it came from injected content.
 
-Supporting data points (for README/pitch): 96% of developers don't fully trust AI-generated code yet only 48% always verify it (Sonar State of Code 2026); AI code review is saturated ($1.2B+ raised by CodeRabbit/Greptile/Qodo et al.) but the *enforcement* layer is nearly empty.
+Supporting data points (for README/pitch, only with cited sources): 96% of developers don't fully trust AI-generated code yet only 48% always verify it (Sonar State of Code 2026); AI code review is saturated ($1.2B+ raised by CodeRabbit/Greptile/Qodo et al.), while runtime policy remains fragmented across vendor-specific controls.
+
+**Positioning:** hardno is not an OS sandbox and does not claim to observe every process. Its differentiator is a single, agent-agnostic policy and evidence format across supported interception frontends. The shell shim records supported PATH-resolved high-risk actions; hook adapters record the tool calls exposed by their host agent.
 
 ## Target user (v1)
 
@@ -71,6 +75,7 @@ One core (policy engine + trace store) with two enforcement frontends, shipped a
 - `hardno wrap -- <agent command>` (e.g. `hardno wrap -- codex`) launches any agent process with a generated shim directory prepended to `PATH`.
 - Shims cover high-risk binaries: `rm`, `git`, `curl`, `wget`, `npm`, `npx`, `pip`, `pipx`, `cargo`, `sh`, `bash` (with `-c` payload inspection). Each shim consults the policy engine, logs to the trace, then execs the real binary or refuses with a clear, well-designed message on stderr — **deny messages are the star of the demo; invest in their copy and formatting.**
 - Works for agents with no hook system; also acts as a backstop when a hooked agent bypasses its own hooks.
+- Compound shell syntax is inspected only when it is visible in a wrapped `sh -c` or `bash -c` payload. The demo therefore uses an explicit `sh -c 'curl … | sh'` command instead of assuming the independent `curl` and `sh` processes can reconstruct their parent pipeline.
 
 ### 4. Frontend B — hook adapter (universality proof)
 

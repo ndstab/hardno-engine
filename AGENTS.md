@@ -21,9 +21,9 @@ You are building **hardno-engine** (CLI binary: `hardno`), a local guardrail run
 
 - Sonar State of Code 2026: 96% of devs don't fully trust AI-generated code; only 48% always verify.
 - Prompt injection is the #2 developer pain of 2026 (analysis of ~1000 dev posts) as agents consume external content.
-- The AI code *review* market is saturated ($1.2B+ raised: CodeRabbit, Greptile, Qodo). Observability tools watch; **almost nothing enforces locally.** hardno fills the enforcement gap.
+- The AI code *review* market is saturated ($1.2B+ raised: CodeRabbit, Greptile, Qodo), while runtime controls remain fragmented across agent-specific sandboxes, permissions, hooks, and logs. **A developer's policy should belong to the project, not to whichever agent happens to be running.** hardno is the portable local enforcement and evidence layer across those agents.
 - The product was requested nearly verbatim on HN's "Ask HN: What developer tool do you wish existed in 2026?": *"a runtime layer for AI agents that enforces execution boundaries: traces, replay, and a hard 'no' when something unsafe is about to run."* That quote names the tool.
-- **Name lore (use in the README; worth a one-line beat in the video):** the repo is `hardno-engine` — a pun on **Hadron Engine**, the signature ability of the Pokémon Miraidon. Hadron Engine powers up the future Pokémon; hardno-engine powers down your AI agent's worst ideas. The CLI binary is just `hardno`.
+- **Name lore (optional repository-only aside):** the repo is `hardno-engine` — a pun on **Hadron Engine**, the signature ability of the Pokémon Miraidon. Keep third-party references out of the submission video and primary Devpost pitch. The CLI binary is just `hardno`.
 
 ## Working style
 

@@ -2,13 +2,16 @@ package trace_test
 
 import (
 	"bufio"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/ndstab/hardno-engine/internal/trace"
+	_ "modernc.org/sqlite"
 )
 
 func TestAppendPersistsSameEventToJSONLAndSQLite(t *testing.T) {
@@ -77,6 +80,133 @@ func TestAppendPersistsSameEventToJSONLAndSQLite(t *testing.T) {
 	}
 	if fromSQLite.Decision != event.Decision || len(fromSQLite.Argv) != 3 || fromSQLite.Argv[2] != event.Argv[2] {
 		t.Fatalf("SQLite event differs: %#v", fromSQLite)
+	}
+}
+
+func TestSchemaV2RoundTripsPolicyContextAndSignals(t *testing.T) {
+	home := t.TempDir()
+	store, err := trace.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := trace.Event{
+		SessionID: "schema-v2", Source: "shim", ActionType: "exec", Decision: "deny",
+		RuleID: "builtin.pipe-to-shell", OriginalRuleID: "builtin.pipe-to-shell", PolicyLayer: "built-in",
+		Signals: []trace.Signal{{ID: "injection.new-domain-execution", Title: "New domain executed", Detail: "example.test was piped to sh", Severity: "high"}},
+	}
+	if err := store.Append(&event); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := trace.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	events, err := reopened.List("schema-v2", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || events[0].PolicyLayer != "built-in" || events[0].OriginalRuleID != "builtin.pipe-to-shell" {
+		t.Fatalf("events=%#v", events)
+	}
+	if len(events[0].Signals) != 1 || events[0].Signals[0].ID != "injection.new-domain-execution" {
+		t.Fatalf("signals=%#v", events[0].Signals)
+	}
+}
+
+func TestFindEventUsesUniquePrefix(t *testing.T) {
+	store, err := trace.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	events := []trace.Event{
+		{ID: "aaaaaaaa000000000000000000000001", SessionID: "find", Source: "shim", ActionType: "exec", Decision: "allow"},
+		{ID: "aaaaaaab000000000000000000000002", SessionID: "find", Source: "shim", ActionType: "exec", Decision: "deny"},
+	}
+	for i := range events {
+		if err := store.Append(&events[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := store.FindEvent("aaaaaaaa")
+	if err != nil || got.ID != events[0].ID {
+		t.Fatalf("FindEvent(unique)=%#v, %v", got, err)
+	}
+	if _, err := store.FindEvent("aaaa"); !errors.Is(err, trace.ErrAmbiguousEvent) {
+		t.Fatalf("FindEvent(ambiguous) error=%v", err)
+	}
+	if _, err := store.FindEvent("bbbbbbbb"); !errors.Is(err, trace.ErrEventNotFound) {
+		t.Fatalf("FindEvent(missing) error=%v", err)
+	}
+}
+
+func TestSessionAllowanceIsScopedAndPersistent(t *testing.T) {
+	home := t.TempDir()
+	store, err := trace.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AllowSession("session-a", "builtin.npm-publish"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		session, rule string
+		want          bool
+	}{
+		{session: "session-a", rule: "builtin.npm-publish", want: true},
+		{session: "session-b", rule: "builtin.npm-publish", want: false},
+		{session: "session-a", rule: "builtin.pipe-to-shell", want: false},
+	} {
+		got, err := store.SessionAllows(tt.session, tt.rule)
+		if err != nil || got != tt.want {
+			t.Fatalf("SessionAllows(%q,%q)=%v,%v want %v", tt.session, tt.rule, got, err, tt.want)
+		}
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := trace.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if got, err := reopened.SessionAllows("session-a", "builtin.npm-publish"); err != nil || !got {
+		t.Fatalf("reopened SessionAllows()=%v,%v", got, err)
+	}
+}
+
+func TestOpenMigratesM1Index(t *testing.T) {
+	home := t.TempDir()
+	db, err := sql.Open("sqlite", filepath.Join(home, "index.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`CREATE TABLE events (
+		id TEXT PRIMARY KEY, timestamp TEXT NOT NULL, session_id TEXT NOT NULL,
+		source TEXT NOT NULL, agent TEXT NOT NULL, action_type TEXT NOT NULL,
+		argv TEXT NOT NULL, path TEXT NOT NULL, domain TEXT NOT NULL,
+		decision TEXT NOT NULL, rule_id TEXT NOT NULL, rule_name TEXT NOT NULL,
+		reason TEXT NOT NULL, working_directory TEXT NOT NULL
+	)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err := trace.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	event := trace.Event{SessionID: "migrated", Source: "shim", ActionType: "exec", Decision: "warn", PolicyLayer: "built-in", Signals: []trace.Signal{{ID: "test"}}}
+	if err := store.Append(&event); err != nil {
+		t.Fatal(err)
 	}
 }
 

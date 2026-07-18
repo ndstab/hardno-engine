@@ -17,6 +17,8 @@ import (
 )
 
 var ErrNoSessions = errors.New("no trace sessions")
+var ErrEventNotFound = errors.New("trace event not found")
+var ErrAmbiguousEvent = errors.New("trace event prefix is ambiguous")
 
 var safeSessionID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
@@ -71,17 +73,69 @@ func (s *Store) initialize() error {
 			domain TEXT NOT NULL,
 			decision TEXT NOT NULL,
 			rule_id TEXT NOT NULL,
+			original_rule_id TEXT NOT NULL DEFAULT '',
 			rule_name TEXT NOT NULL,
 			reason TEXT NOT NULL,
+			policy_layer TEXT NOT NULL DEFAULT '',
+			signals TEXT NOT NULL DEFAULT '[]',
 			working_directory TEXT NOT NULL
 		)`,
 		`CREATE INDEX IF NOT EXISTS events_session_timestamp ON events(session_id, timestamp DESC)`,
 		`CREATE INDEX IF NOT EXISTS events_decision ON events(decision)`,
+		`CREATE TABLE IF NOT EXISTS session_allowances (
+			session_id TEXT NOT NULL,
+			rule_id TEXT NOT NULL,
+			created_at TEXT NOT NULL,
+			PRIMARY KEY(session_id, rule_id)
+		)`,
 	}
 	for _, statement := range statements {
 		if _, err := s.db.Exec(statement); err != nil {
 			return fmt.Errorf("initialize trace index: %w", err)
 		}
+	}
+	for _, column := range []struct {
+		name       string
+		definition string
+	}{
+		{name: "original_rule_id", definition: `TEXT NOT NULL DEFAULT ''`},
+		{name: "policy_layer", definition: `TEXT NOT NULL DEFAULT ''`},
+		{name: "signals", definition: `TEXT NOT NULL DEFAULT '[]'`},
+	} {
+		if err := s.ensureEventColumn(column.name, column.definition); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) ensureEventColumn(name, definition string) error {
+	rows, err := s.db.Query(`PRAGMA table_info(events)`)
+	if err != nil {
+		return fmt.Errorf("inspect trace schema: %w", err)
+	}
+	found := false
+	for rows.Next() {
+		var cid int
+		var columnName, columnType string
+		var notNull, primaryKey int
+		var defaultValue any
+		if err := rows.Scan(&cid, &columnName, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
+			rows.Close()
+			return fmt.Errorf("scan trace schema: %w", err)
+		}
+		if columnName == name {
+			found = true
+		}
+	}
+	if err := rows.Close(); err != nil {
+		return fmt.Errorf("close trace schema query: %w", err)
+	}
+	if found {
+		return nil
+	}
+	if _, err := s.db.Exec(`ALTER TABLE events ADD COLUMN ` + name + ` ` + definition); err != nil {
+		return fmt.Errorf("migrate trace schema column %s: %w", name, err)
 	}
 	return nil
 }
@@ -118,6 +172,10 @@ func (s *Store) Append(event *Event) error {
 	if err != nil {
 		return fmt.Errorf("encode trace argv: %w", err)
 	}
+	signals, err := json.Marshal(event.Signals)
+	if err != nil {
+		return fmt.Errorf("encode trace signals: %w", err)
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -136,11 +194,11 @@ func (s *Store) Append(event *Event) error {
 
 	_, err = s.db.Exec(`INSERT INTO events (
 		id, timestamp, session_id, source, agent, action_type, argv, path, domain,
-		decision, rule_id, rule_name, reason, working_directory
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		decision, rule_id, original_rule_id, rule_name, reason, policy_layer, signals, working_directory
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		event.ID, event.Timestamp.Format(time.RFC3339Nano), event.SessionID, event.Source,
 		event.Agent, event.ActionType, string(argv), event.Path, event.Domain, event.Decision,
-		event.RuleID, event.RuleName, event.Reason, event.WorkingDir,
+		event.RuleID, event.OriginalRuleID, event.RuleName, event.Reason, event.PolicyLayer, string(signals), event.WorkingDir,
 	)
 	if err != nil {
 		return fmt.Errorf("index trace event: %w", err)

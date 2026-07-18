@@ -8,13 +8,14 @@ import (
 	"time"
 )
 
+const eventColumns = `id, timestamp, session_id, source, agent, action_type, argv, path, domain,
+	decision, rule_id, original_rule_id, rule_name, reason, policy_layer, signals, working_directory`
+
 func (s *Store) List(sessionID string, limit int) ([]Event, error) {
 	if limit <= 0 {
 		limit = 100
 	}
-	query := `SELECT id, timestamp, session_id, source, agent, action_type, argv, path, domain,
-		decision, rule_id, rule_name, reason, working_directory
-		FROM events`
+	query := `SELECT ` + eventColumns + ` FROM events`
 	args := make([]any, 0, 2)
 	if sessionID != "" {
 		query += ` WHERE session_id = ?`
@@ -30,21 +31,9 @@ func (s *Store) List(sessionID string, limit int) ([]Event, error) {
 
 	events := make([]Event, 0)
 	for rows.Next() {
-		var event Event
-		var timestamp, argv string
-		if err := rows.Scan(
-			&event.ID, &timestamp, &event.SessionID, &event.Source, &event.Agent,
-			&event.ActionType, &argv, &event.Path, &event.Domain, &event.Decision,
-			&event.RuleID, &event.RuleName, &event.Reason, &event.WorkingDir,
-		); err != nil {
-			return nil, fmt.Errorf("scan trace event: %w", err)
-		}
-		event.Timestamp, err = time.Parse(time.RFC3339Nano, timestamp)
+		event, err := scanEvent(rows)
 		if err != nil {
-			return nil, fmt.Errorf("parse trace timestamp: %w", err)
-		}
-		if err := json.Unmarshal([]byte(argv), &event.Argv); err != nil {
-			return nil, fmt.Errorf("parse trace argv: %w", err)
+			return nil, err
 		}
 		events = append(events, event)
 	}
@@ -52,6 +41,88 @@ func (s *Store) List(sessionID string, limit int) ([]Event, error) {
 		return nil, fmt.Errorf("iterate trace events: %w", err)
 	}
 	return events, nil
+}
+
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanEvent(row rowScanner) (Event, error) {
+	var event Event
+	var timestamp, argv, signals string
+	if err := row.Scan(
+		&event.ID, &timestamp, &event.SessionID, &event.Source, &event.Agent,
+		&event.ActionType, &argv, &event.Path, &event.Domain, &event.Decision,
+		&event.RuleID, &event.OriginalRuleID, &event.RuleName, &event.Reason,
+		&event.PolicyLayer, &signals, &event.WorkingDir,
+	); err != nil {
+		return Event{}, fmt.Errorf("scan trace event: %w", err)
+	}
+	parsedTimestamp, err := time.Parse(time.RFC3339Nano, timestamp)
+	if err != nil {
+		return Event{}, fmt.Errorf("parse trace timestamp: %w", err)
+	}
+	event.Timestamp = parsedTimestamp
+	if err := json.Unmarshal([]byte(argv), &event.Argv); err != nil {
+		return Event{}, fmt.Errorf("parse trace argv: %w", err)
+	}
+	if err := json.Unmarshal([]byte(signals), &event.Signals); err != nil {
+		return Event{}, fmt.Errorf("parse trace signals: %w", err)
+	}
+	return event, nil
+}
+
+func (s *Store) FindEvent(idPrefix string) (Event, error) {
+	if len(idPrefix) < 4 || len(idPrefix) > 32 {
+		return Event{}, ErrEventNotFound
+	}
+	for _, char := range idPrefix {
+		if !((char >= '0' && char <= '9') || (char >= 'a' && char <= 'f') || (char >= 'A' && char <= 'F')) {
+			return Event{}, ErrEventNotFound
+		}
+	}
+	rows, err := s.db.Query(`SELECT `+eventColumns+` FROM events WHERE id LIKE ? ORDER BY timestamp DESC LIMIT 2`, idPrefix+"%")
+	if err != nil {
+		return Event{}, fmt.Errorf("find trace event: %w", err)
+	}
+	defer rows.Close()
+	var found []Event
+	for rows.Next() {
+		event, err := scanEvent(rows)
+		if err != nil {
+			return Event{}, err
+		}
+		found = append(found, event)
+	}
+	if len(found) == 0 {
+		return Event{}, ErrEventNotFound
+	}
+	if len(found) > 1 {
+		return Event{}, ErrAmbiguousEvent
+	}
+	return found[0], nil
+}
+
+func (s *Store) AllowSession(sessionID, ruleID string) error {
+	if !safeSessionID.MatchString(sessionID) {
+		return errors.New("session id contains unsafe characters")
+	}
+	if ruleID == "" {
+		return errors.New("rule id is required")
+	}
+	_, err := s.db.Exec(`INSERT OR IGNORE INTO session_allowances(session_id, rule_id, created_at) VALUES (?, ?, ?)`, sessionID, ruleID, time.Now().UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		return fmt.Errorf("allow rule for session: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) SessionAllows(sessionID, ruleID string) (bool, error) {
+	var count int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM session_allowances WHERE session_id = ? AND rule_id = ?`, sessionID, ruleID).Scan(&count); err != nil {
+		return false, fmt.Errorf("query session allowance: %w", err)
+	}
+	return count > 0, nil
 }
 
 func (s *Store) LatestSession() (string, error) {

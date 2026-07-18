@@ -1,6 +1,6 @@
-# hardno — Agent Context
+# hardno-engine — Agent Context
 
-You are building **hardno**, a local guardrail runtime for AI coding agents, for the **OpenAI Build Week Hackathon** (Developer Tools track, deadline **July 21, 2026, 5:00 PM PT** — hard deadline, ~3 days).
+You are building **hardno-engine** (CLI binary: `hardno`), a local guardrail runtime for AI coding agents, for the **OpenAI Build Week Hackathon** (Developer Tools track, deadline **July 21, 2026, 5:00 PM PT** — hard deadline, ~3 days).
 
 ## Read these first, in order
 
@@ -23,6 +23,7 @@ You are building **hardno**, a local guardrail runtime for AI coding agents, for
 - Prompt injection is the #2 developer pain of 2026 (analysis of ~1000 dev posts) as agents consume external content.
 - The AI code *review* market is saturated ($1.2B+ raised: CodeRabbit, Greptile, Qodo). Observability tools watch; **almost nothing enforces locally.** hardno fills the enforcement gap.
 - The product was requested nearly verbatim on HN's "Ask HN: What developer tool do you wish existed in 2026?": *"a runtime layer for AI agents that enforces execution boundaries: traces, replay, and a hard 'no' when something unsafe is about to run."* That quote names the tool.
+- **Name lore (use in the README; worth a one-line beat in the video):** the repo is `hardno-engine` — a pun on **Hadron Engine**, the signature ability of the Pokémon Miraidon. Hadron Engine powers up the future Pokémon; hardno-engine powers down your AI agent's worst ideas. The CLI binary is just `hardno`.
 
 ## Working style
 

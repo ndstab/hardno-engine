@@ -1,8 +1,8 @@
-# hardno — Local Guardrail Runtime for Coding Agents
+# hardno-engine — Local Guardrail Runtime for Coding Agents
 
 **Date:** 2026-07-18 (hackathon-adjusted revision of the approved 2026-07-18 design)
 **Status:** Approved design. Target: OpenAI Build Week Hackathon, Developer Tools track, deadline **July 21, 2026, 5:00 PM PT**.
-**Name origin:** the HN request — *"a runtime layer for AI agents that enforces execution boundaries: traces, replay, and a hard 'no' when something unsafe is about to run."*
+**Name origin:** the HN request — *"a runtime layer for AI agents that enforces execution boundaries: traces, replay, and a hard 'no' when something unsafe is about to run."* The repo name `hardno-engine` doubles as a pun on **Hadron Engine**, Miraidon's signature ability in Pokémon. The CLI binary is `hardno`.
 
 ## Problem
 

@@ -36,6 +36,7 @@ Voiceover over stats card: 96% of devs don't trust AI code; prompt injection is 
 ## Scene 5 — Close (2:40–3:00)
 
 - "Built with Codex + GPT-5.6 during Build Week." Show repo URL. `hardno: the hard 'no' your agent needs.`
+- Optional one-line beat: "Yes, `hardno-engine` is a Hadron Engine pun. Miraidon powers up — your agent powers down."
 
 ## Fallback plan
 

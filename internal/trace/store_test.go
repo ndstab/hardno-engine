@@ -136,3 +136,37 @@ func TestAppendSuppliesTimestampWhenMissing(t *testing.T) {
 		t.Fatalf("Append() timestamp = %v", event.Timestamp)
 	}
 }
+
+func TestAppendRejectsUnsafeSessionID(t *testing.T) {
+	home := t.TempDir()
+	store, err := trace.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	event := trace.Event{SessionID: "../escape", Source: "shim", ActionType: "exec", Decision: "allow"}
+	if err := store.Append(&event); err == nil {
+		t.Fatal("Append() error = nil, want unsafe session ID error")
+	}
+	if _, err := os.Stat(filepath.Join(home, "escape.jsonl")); !os.IsNotExist(err) {
+		t.Fatalf("unsafe trace path was created: %v", err)
+	}
+}
+
+func TestIndexFileIsPrivate(t *testing.T) {
+	home := t.TempDir()
+	store, err := trace.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(filepath.Join(home, "index.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Fatalf("index.db mode = %04o, want 0600", got)
+	}
+}

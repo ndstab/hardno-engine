@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -45,7 +46,9 @@ func loadLayer(name, filename string) (Layer, bool, error) {
 		return Layer{}, false, fmt.Errorf("read %s policy %s: %w", name, filename, err)
 	}
 	var config policyFile
-	if err := yaml.Unmarshal(data, &config); err != nil {
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	decoder.KnownFields(true)
+	if err := decoder.Decode(&config); err != nil {
 		return Layer{}, false, fmt.Errorf("parse %s policy %s: %w", name, filename, err)
 	}
 	if config.Version != 1 {

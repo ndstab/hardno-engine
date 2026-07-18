@@ -7,7 +7,7 @@ func BuiltinLayer() Layer {
 		{
 			ID: "builtin.rm-recursive-outside-project", Name: "Recursive delete outside project", Action: Deny,
 			Reason: "recursive deletion outside the project can destroy unrelated data",
-			Match:  Matcher{Command: `^rm .*(-rf|-fr)( |$)`, OutsideProject: &outside},
+			Match:  Matcher{Command: `^rm (.* )?(-[^ ]*r[^ ]*f[^ ]*|-[^ ]*f[^ ]*r[^ ]*|-r -f|-f -r)( |$)`, OutsideProject: &outside},
 		},
 		{
 			ID: "builtin.disk-operation", Name: "Disk-level operation", Action: Deny,

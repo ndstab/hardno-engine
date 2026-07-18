@@ -114,6 +114,9 @@ func (r compiledRule) matches(event Event) bool {
 }
 
 func compileGlob(pattern string, domain bool) (*regexp.Regexp, error) {
+	if domain && pattern == "*" {
+		return regexp.Compile(`^.*$`)
+	}
 	var out strings.Builder
 	out.WriteString("^")
 	for i := 0; i < len(pattern); i++ {

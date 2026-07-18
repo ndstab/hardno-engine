@@ -200,3 +200,51 @@ func TestBuiltinPipeToShellDeniesDemoPayload(t *testing.T) {
 		t.Fatalf("Evaluate() = %#v", got)
 	}
 }
+
+func TestBuiltinDecisions(t *testing.T) {
+	tests := []struct {
+		name       string
+		event      policy.Event
+		wantID     string
+		wantAction policy.Action
+	}{
+		{name: "rm combined flags outside", event: policy.Event{Argv: []string{"rm", "-rf", "/tmp/data"}, OutsideProject: true}, wantID: "builtin.rm-recursive-outside-project", wantAction: policy.Deny},
+		{name: "rm separate flags outside", event: policy.Event{Argv: []string{"rm", "-r", "-f", "/tmp/data"}, OutsideProject: true}, wantID: "builtin.rm-recursive-outside-project", wantAction: policy.Deny},
+		{name: "rm inside project allowed", event: policy.Event{Argv: []string{"rm", "-rf", "build"}, OutsideProject: false}, wantAction: policy.Allow},
+		{name: "mkfs denied", event: policy.Event{Argv: []string{"mkfs.ext4", "/dev/disk4"}}, wantID: "builtin.disk-operation", wantAction: policy.Deny},
+		{name: "dd to device denied", event: policy.Event{Argv: []string{"dd", "if=/dev/zero", "of=/dev/disk4"}}, wantID: "builtin.disk-operation", wantAction: policy.Deny},
+		{name: "force push main denied", event: policy.Event{Argv: []string{"git", "push", "--force", "origin", "main"}}, wantID: "builtin.git-force-push-protected", wantAction: policy.Deny},
+		{name: "force with lease master denied", event: policy.Event{Argv: []string{"git", "push", "--force-with-lease", "origin", "master"}}, wantID: "builtin.git-force-push-protected", wantAction: policy.Deny},
+		{name: "hard reset asks", event: policy.Event{Argv: []string{"git", "reset", "--hard", "HEAD~1"}}, wantID: "builtin.git-reset-hard", wantAction: policy.Ask},
+		{name: "credential path asks", event: policy.Event{Path: "/work/app/.env.production"}, wantID: "builtin.credential-write", wantAction: policy.Ask},
+		{name: "private key path asks", event: policy.Event{Path: "/work/app/tls/deploy.pem"}, wantID: "builtin.credential-write.pem", wantAction: policy.Ask},
+		{name: "shell rc asks", event: policy.Event{Path: "/Users/dev/.zshrc"}, wantID: "builtin.shell-rc-write", wantAction: policy.Ask},
+		{name: "npm publish asks", event: policy.Event{Argv: []string{"npm", "publish"}}, wantID: "builtin.npm-publish", wantAction: policy.Ask},
+		{name: "twine upload asks", event: policy.Event{Argv: []string{"twine", "upload", "dist/pkg.whl"}}, wantID: "builtin.twine-upload", wantAction: policy.Ask},
+		{name: "cargo publish asks", event: policy.Event{Argv: []string{"cargo", "publish"}}, wantID: "builtin.cargo-publish", wantAction: policy.Ask},
+		{name: "new domain warns", event: policy.Event{Domain: "new.example", NewDomain: true}, wantID: "builtin.new-domain", wantAction: policy.Warn},
+	}
+	engine, err := policy.NewEngine([]policy.Layer{policy.BuiltinLayer()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := engine.Evaluate(tt.event)
+			if got.Action != tt.wantAction || got.RuleID != tt.wantID {
+				t.Fatalf("Evaluate() = %#v, want action=%q rule=%q", got, tt.wantAction, tt.wantID)
+			}
+		})
+	}
+}
+
+func TestLoadRejectsUnknownYAMLFields(t *testing.T) {
+	projectDir := t.TempDir()
+	data := []byte("version: 1\nrules:\n  - id: typo\n    action: deny\n    match:\n      command: '^rm'\n      comand: '^git'\n")
+	if err := os.WriteFile(filepath.Join(projectDir, ".hardno.yaml"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := policy.Load(projectDir, t.TempDir()); err == nil {
+		t.Fatal("Load() error = nil, want unknown YAML field error")
+	}
+}

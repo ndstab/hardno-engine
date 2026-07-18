@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sync"
 	"time"
 
@@ -16,6 +17,8 @@ import (
 )
 
 var ErrNoSessions = errors.New("no trace sessions")
+
+var safeSessionID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
 type Store struct {
 	home      string
@@ -44,6 +47,10 @@ func Open(home string) (*Store, error) {
 	if err := store.initialize(); err != nil {
 		db.Close()
 		return nil, err
+	}
+	if err := os.Chmod(filepath.Join(home, "index.db"), 0o600); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("secure trace index: %w", err)
 	}
 	return store, nil
 }
@@ -85,6 +92,9 @@ func (s *Store) Append(event *Event) error {
 	}
 	if event.SessionID == "" {
 		return errors.New("trace session id is required")
+	}
+	if !safeSessionID.MatchString(event.SessionID) {
+		return errors.New("trace session id contains unsafe characters")
 	}
 	if event.ID == "" {
 		id, err := randomID()

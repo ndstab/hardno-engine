@@ -53,6 +53,12 @@ func Run(args []string, streams Streams, getenv func(string) string) int {
 			sessionID = args[1]
 		}
 		return runLog(streams, getenv, sessionID)
+	case "explain":
+		if len(args) != 2 {
+			fmt.Fprintln(streams.Stderr, "hardno: explain requires a receipt ID or prefix")
+			return 2
+		}
+		return runExplain(streams, getenv, args[1])
 	case "wrap":
 		if len(args) < 3 || args[1] != "--" {
 			fmt.Fprintln(streams.Stderr, "hardno: wrap requires: hardno wrap -- <agent command>")
@@ -84,6 +90,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  hardno init")
 	fmt.Fprintln(w, "  hardno status")
 	fmt.Fprintln(w, "  hardno log [session]")
+	fmt.Fprintln(w, "  hardno explain <receipt>")
 	fmt.Fprintln(w, "  hardno wrap -- <agent command>")
 }
 

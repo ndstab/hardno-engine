@@ -73,3 +73,11 @@ func (s *Store) SessionCount() (int, error) {
 	}
 	return count, nil
 }
+
+func (s *Store) HasDomain(domain string) (bool, error) {
+	var count int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM events WHERE domain = ?`, domain).Scan(&count); err != nil {
+		return false, fmt.Errorf("query trace domain: %w", err)
+	}
+	return count > 0, nil
+}

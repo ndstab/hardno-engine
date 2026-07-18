@@ -143,14 +143,20 @@ func printDenial(w io.Writer, getenv func(string) string, argv []string, event p
 	if getenv("NO_COLOR") != "" {
 		red, bold, reset = "", "", ""
 	}
-	fmt.Fprintf(w, "\n%s%s⛔ hardno · DENIED%s\n", red, bold, reset)
+	title := "DENIED"
+	if decision.Action == policy.Ask {
+		title = "APPROVAL REQUIRED"
+	}
+	fmt.Fprintf(w, "\n%s%s⛔ hardno · %s%s\n", red, bold, title, reset)
 	fmt.Fprintf(w, "%sRule:%s      %s (%s)\n", bold, reset, decision.RuleName, decision.RuleID)
 	fmt.Fprintf(w, "%sAttempted:%s %s\n", bold, reset, strings.Join(argv, " "))
 	fmt.Fprintf(w, "%sWhy:%s       %s\n", bold, reset, decision.Reason)
 	for _, signal := range heuristic.Analyze(event) {
 		fmt.Fprintf(w, "%sSignal:%s    %s — %s\n", bold, reset, signal.Title, signal.Detail)
 	}
-	fmt.Fprintf(w, "%sReceipt:%s   %s · run hardno log %s\n\n", bold, reset, eventID, getenv("HARDNO_SESSION_ID"))
+	fmt.Fprintf(w, "%sReceipt:%s   %s\n", bold, reset, eventID)
+	fmt.Fprintf(w, "%sInspect:%s   run hardno explain %s\n", bold, reset, eventID[:8])
+	fmt.Fprintf(w, "%sSession:%s   run hardno log %s\n\n", bold, reset, getenv("HARDNO_SESSION_ID"))
 }
 
 func printWarning(w io.Writer, getenv func(string) string, argv []string, decision policy.Decision, signals []trace.Signal, eventID string) {

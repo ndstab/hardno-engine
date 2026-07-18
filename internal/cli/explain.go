@@ -34,7 +34,7 @@ func runExplain(streams Streams, getenv func(string) string, receipt string) int
 		command = strings.Join(event.Argv, " ")
 	}
 	fmt.Fprintf(streams.Stdout, "Receipt %s\n", event.ID)
-	fmt.Fprintf(streams.Stdout, "Decision:  %s\n", strings.ToUpper(event.Decision))
+	fmt.Fprintf(streams.Stdout, "Decision:  %s\n", displayDecision(event.Decision))
 	fmt.Fprintf(streams.Stdout, "Command:   %s\n", command)
 	if event.PolicyLayer != "" {
 		fmt.Fprintf(streams.Stdout, "Layer:     %s\n", event.PolicyLayer)

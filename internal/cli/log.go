@@ -38,15 +38,39 @@ func runLog(streams Streams, getenv func(string) string, sessionID string) int {
 	}
 	for i := len(events) - 1; i >= 0; i-- {
 		event := events[i]
-		decision := strings.ToUpper(event.Decision)
+		decision := displayDecision(event.Decision)
 		command := event.Path
 		if len(event.Argv) > 0 {
 			command = strings.Join(event.Argv, " ")
 		}
-		fmt.Fprintf(streams.Stdout, "%s  %-10s %-5s  %s\n", event.Timestamp.Local().Format("15:04:05"), event.ID[:8], decision, command)
+		fmt.Fprintf(streams.Stdout, "%s  %-10s %-17s  %s\n", event.Timestamp.Local().Format("15:04:05"), event.ID[:8], decision, command)
 		if event.RuleID != "" {
 			fmt.Fprintf(streams.Stdout, "                   ↳ %s · %s\n", event.RuleID, event.RuleName)
 		}
+		if event.RuleID != "" || len(event.Signals) > 0 {
+			signalText := ""
+			if len(event.Signals) == 1 {
+				signalText = "1 signal · "
+			} else if len(event.Signals) > 1 {
+				signalText = fmt.Sprintf("%d signals · ", len(event.Signals))
+			}
+			fmt.Fprintf(streams.Stdout, "                   ↳ %shardno explain %s\n", signalText, event.ID[:8])
+		}
 	}
 	return 0
+}
+
+func displayDecision(decision string) string {
+	switch decision {
+	case "ask":
+		return "APPROVAL REQUIRED"
+	case "deny":
+		return "DENY"
+	case "warn":
+		return "WARN"
+	case "allow":
+		return "ALLOW"
+	default:
+		return strings.ToUpper(decision)
+	}
 }

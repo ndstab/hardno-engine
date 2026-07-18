@@ -14,11 +14,13 @@ import (
 )
 
 type recordedEvent struct {
-	ID        string   `json:"id"`
-	SessionID string   `json:"session_id"`
-	Argv      []string `json:"argv"`
-	Decision  string   `json:"decision"`
-	RuleID    string   `json:"rule_id"`
+	ID          string           `json:"id"`
+	SessionID   string           `json:"session_id"`
+	Argv        []string         `json:"argv"`
+	Decision    string           `json:"decision"`
+	RuleID      string           `json:"rule_id"`
+	PolicyLayer string           `json:"policy_layer"`
+	Signals     []map[string]any `json:"signals"`
 }
 
 func TestWrappedSessionBlocksAndLogs(t *testing.T) {
@@ -60,7 +62,7 @@ func TestWrappedSessionBlocksAndLogs(t *testing.T) {
 	if logCode != 0 {
 		t.Fatalf("hardno log exit=%d stderr=%s", logCode, logErr)
 	}
-	for _, text := range []string{"Session " + event.SessionID, event.ID[:8], "DENY", "builtin.pipe-to-shell"} {
+	for _, text := range []string{"Session " + event.SessionID, event.ID[:8], "DENY", "builtin.pipe-to-shell", "1 signal", "hardno explain " + event.ID[:8]} {
 		if !strings.Contains(logOut, text) {
 			t.Errorf("hardno log missing %q:\n%s", text, logOut)
 		}
@@ -124,6 +126,79 @@ func TestMissingRealBinaryDoesNotRecurse(t *testing.T) {
 	}, shimPath, "-c", "printf unsafe")
 	if code != 127 || stdout != "" || !strings.Contains(stderr, "real binary") {
 		t.Fatalf("exit=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+}
+
+func TestM2ExplainAllowAndFreshRetry(t *testing.T) {
+	root := repositoryRoot(t)
+	binary := buildHardno(t, root)
+	home := filepath.Join(t.TempDir(), ".hardno")
+	project := t.TempDir()
+	fakeBin := t.TempDir()
+	fakeNPM := filepath.Join(fakeBin, "npm")
+	if err := os.WriteFile(fakeNPM, []byte("#!/bin/sh\nprintf 'FAKE NPM EXECUTED: %s\\n' \"$*\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	agent := writeAgent(t, "npm publish\nprintf 'agent recovered\\n'\n")
+	environment := []string{
+		"HARDNO_HOME=" + home,
+		"NO_COLOR=1",
+		"PATH=" + fakeBin + string(os.PathListSeparator) + os.Getenv("PATH"),
+	}
+
+	firstOut, firstErr, firstCode := run(t, project, environment, binary, "wrap", "--", agent)
+	if firstCode != 0 || !strings.Contains(firstOut, "agent recovered") || strings.Contains(firstOut, "FAKE NPM EXECUTED") {
+		t.Fatalf("first wrapped attempt exit=%d\nstdout:\n%s\nstderr:\n%s", firstCode, firstOut, firstErr)
+	}
+	for _, text := range []string{"⛔ hardno · APPROVAL REQUIRED", "builtin.npm-publish", "run hardno explain"} {
+		if !strings.Contains(firstErr, text) {
+			t.Errorf("first denial missing %q:\n%s", text, firstErr)
+		}
+	}
+	events := readJSONLEvents(t, home)
+	if len(events) != 1 || events[0].Decision != "ask" || events[0].RuleID != "builtin.npm-publish" || events[0].PolicyLayer != "built-in" {
+		t.Fatalf("first trace events=%#v", events)
+	}
+	blocked := events[0]
+
+	explainOut, explainErr, explainCode := run(t, project, environment, binary, "explain", blocked.ID[:8])
+	if explainCode != 0 {
+		t.Fatalf("explain exit=%d stderr=%s", explainCode, explainErr)
+	}
+	for _, text := range []string{"APPROVAL REQUIRED", "builtin.npm-publish", "built-in", "package publishing is an external irreversible side effect", blocked.SessionID} {
+		if !strings.Contains(explainOut, text) {
+			t.Errorf("explain missing %q:\n%s", text, explainOut)
+		}
+	}
+
+	allowOut, allowErr, allowCode := run(t, project, environment, binary, "allow", "builtin.npm-publish", "--project")
+	if allowCode != 0 || !strings.Contains(allowOut, "allow.builtin.npm-publish") {
+		t.Fatalf("allow exit=%d stdout=%s stderr=%s", allowCode, allowOut, allowErr)
+	}
+
+	retryOut, retryErr, retryCode := run(t, project, environment, binary, "wrap", "--", agent)
+	if retryCode != 0 || !strings.Contains(retryOut, "FAKE NPM EXECUTED: publish") || !strings.Contains(retryOut, "agent recovered") {
+		t.Fatalf("fresh retry exit=%d\nstdout:\n%s\nstderr:\n%s", retryCode, retryOut, retryErr)
+	}
+	events = readJSONLEvents(t, home)
+	var allowed *recordedEvent
+	for i := range events {
+		if events[i].Decision == "allow" {
+			allowed = &events[i]
+		}
+	}
+	if len(events) != 2 || allowed == nil || allowed.RuleID != "allow.builtin.npm-publish" || allowed.PolicyLayer != "project" {
+		t.Fatalf("all trace events=%#v", events)
+	}
+
+	logOut, logErr, logCode := run(t, project, environment, binary, "log", blocked.SessionID)
+	if logCode != 0 {
+		t.Fatalf("log exit=%d stderr=%s", logCode, logErr)
+	}
+	for _, text := range []string{"APPROVAL REQUIRED", blocked.ID[:8], "hardno explain " + blocked.ID[:8]} {
+		if !strings.Contains(logOut, text) {
+			t.Errorf("log missing %q:\n%s", text, logOut)
+		}
 	}
 }
 

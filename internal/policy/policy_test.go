@@ -3,6 +3,7 @@ package policy_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ndstab/hardno-engine/internal/policy"
@@ -246,5 +247,73 @@ func TestLoadRejectsUnknownYAMLFields(t *testing.T) {
 	}
 	if _, err := policy.Load(projectDir, t.TempDir()); err == nil {
 		t.Fatal("Load() error = nil, want unknown YAML field error")
+	}
+}
+
+func TestEngineRuleByID(t *testing.T) {
+	engine, err := policy.NewEngine([]policy.Layer{
+		{Name: "project", Rules: []policy.Rule{{ID: "project.rule", Action: policy.Allow, Match: policy.Matcher{Command: `^project$`}}}},
+		policy.BuiltinLayer(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule, found := engine.RuleByID("builtin.npm-publish")
+	if !found || rule.ID != "builtin.npm-publish" || rule.Match.Command != `^npm publish( |$)` {
+		t.Fatalf("RuleByID() = %#v, %v", rule, found)
+	}
+	if _, found := engine.RuleByID("missing"); found {
+		t.Fatal("RuleByID(missing) found = true")
+	}
+}
+
+func TestPrependRuleCreatesUpdatesAndIsIdempotent(t *testing.T) {
+	dir := t.TempDir()
+	filename := filepath.Join(dir, "nested", "policy.yaml")
+	existing := policy.Rule{ID: "existing", Action: policy.Deny, Match: policy.Matcher{Command: `^danger$`}}
+	allow := policy.Rule{ID: "allow.builtin.npm-publish", Name: "Allow npm publish", Action: policy.Allow, Match: policy.Matcher{Command: `^npm publish( |$)`}}
+
+	if err := policy.PrependRule(filename, existing); err != nil {
+		t.Fatal(err)
+	}
+	if err := policy.PrependRule(filename, allow); err != nil {
+		t.Fatal(err)
+	}
+	if err := policy.PrependRule(filename, allow); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	if !strings.HasPrefix(text, "version: 1\nrules:\n    - id: allow.builtin.npm-publish") {
+		t.Fatalf("generated rule was not prepended:\n%s", text)
+	}
+	if strings.Count(text, "id: allow.builtin.npm-publish") != 1 || !strings.Contains(text, "id: existing") {
+		t.Fatalf("unexpected generated policy:\n%s", text)
+	}
+	info, err := os.Stat(filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("policy mode = %o, want 600", info.Mode().Perm())
+	}
+}
+
+func TestPrependRuleRefusesMalformedPolicyWithoutChangingIt(t *testing.T) {
+	filename := filepath.Join(t.TempDir(), "policy.yaml")
+	original := []byte("version: 1\nrules: [\n")
+	if err := os.WriteFile(filename, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := policy.PrependRule(filename, policy.Rule{ID: "allow.test", Action: policy.Allow, Match: policy.Matcher{Command: `^test$`}})
+	if err == nil {
+		t.Fatal("PrependRule() error = nil, want malformed YAML error")
+	}
+	data, readErr := os.ReadFile(filename)
+	if readErr != nil || string(data) != string(original) {
+		t.Fatalf("malformed policy changed: %q, %v", data, readErr)
 	}
 }

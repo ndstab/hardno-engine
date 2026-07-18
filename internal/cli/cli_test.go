@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ndstab/hardno-engine/internal/cli"
+	"github.com/ndstab/hardno-engine/internal/policy"
 	"github.com/ndstab/hardno-engine/internal/trace"
 )
 
@@ -227,6 +228,153 @@ func TestExplainReportsUnknownAndAmbiguousReceipts(t *testing.T) {
 		code := cli.Run([]string{"explain", test.prefix}, cli.Streams{Stdout: &stdout, Stderr: &stderr}, env(map[string]string{"HARDNO_HOME": home}))
 		if code != 1 || !strings.Contains(stderr.String(), test.want) {
 			t.Errorf("explain %s=%d stderr=%q, want %q", test.prefix, code, stderr.String(), test.want)
+		}
+	}
+}
+
+func TestExplainShowsWarningAndSessionExceptionProvenance(t *testing.T) {
+	home := t.TempDir()
+	store, err := trace.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := []trace.Event{
+		{ID: "1111111100112233445566778899aabb", SessionID: "session", Source: "shim", ActionType: "exec", Argv: []string{"sh", "-c", "echo ZWNobyBoaQ== | base64 -d | sh"}, Decision: "warn", RuleID: "heuristic.obfuscated-execution", RuleName: "Obfuscated content reaches an execution sink", PolicyLayer: "heuristic", Signals: []trace.Signal{{ID: "injection.obfuscated-execution", Title: "Obfuscated content reaches an execution sink", Severity: "high"}}},
+		{ID: "2222222200112233445566778899aabb", SessionID: "session", Source: "shim", ActionType: "exec", Argv: []string{"npm", "publish"}, Decision: "allow", RuleID: "session.allow.builtin.npm-publish", OriginalRuleID: "builtin.npm-publish", RuleName: "Session exception", PolicyLayer: "session", Reason: "allowed for this session"},
+	}
+	for i := range events {
+		if err := store.Append(&events[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store.Close()
+
+	for _, test := range []struct {
+		prefix string
+		want   []string
+	}{
+		{prefix: "11111111", want: []string{"WARN", "heuristic.obfuscated-execution", "Obfuscated content reaches an execution sink"}},
+		{prefix: "22222222", want: []string{"ALLOW", "session.allow.builtin.npm-publish", "Protected: builtin.npm-publish", "Layer:     session"}},
+	} {
+		var stdout, stderr bytes.Buffer
+		code := cli.Run([]string{"explain", test.prefix}, cli.Streams{Stdout: &stdout, Stderr: &stderr}, env(map[string]string{"HARDNO_HOME": home, "NO_COLOR": "1"}))
+		if code != 0 {
+			t.Fatalf("Run(explain %s)=%d stderr=%q", test.prefix, code, stderr.String())
+		}
+		for _, want := range test.want {
+			if !strings.Contains(stdout.String(), want) {
+				t.Errorf("explain %s missing %q:\n%s", test.prefix, want, stdout.String())
+			}
+		}
+	}
+}
+
+func TestAllowWritesProjectAndGlobalExceptions(t *testing.T) {
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
+	project := filepath.Join(root, "project")
+	if err := os.MkdirAll(project, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	getenv := env(map[string]string{"HARDNO_HOME": home, "HARDNO_PROJECT_DIR": project, "NO_COLOR": "1"})
+
+	for _, test := range []struct {
+		args     []string
+		filename string
+		command  []string
+		wantID   string
+		layer    string
+	}{
+		{args: []string{"allow", "builtin.npm-publish", "--project"}, filename: filepath.Join(project, ".hardno.yaml"), command: []string{"npm", "publish"}, wantID: "allow.builtin.npm-publish", layer: "project"},
+		{args: []string{"allow", "builtin.cargo-publish", "--global"}, filename: filepath.Join(home, "policy.yaml"), command: []string{"cargo", "publish"}, wantID: "allow.builtin.cargo-publish", layer: "user"},
+	} {
+		var stdout, stderr bytes.Buffer
+		code := cli.Run(test.args, cli.Streams{Stdout: &stdout, Stderr: &stderr}, getenv)
+		if code != 0 {
+			t.Fatalf("Run(%v)=%d stderr=%q", test.args, code, stderr.String())
+		}
+		if !strings.Contains(stdout.String(), test.wantID) || !strings.Contains(stdout.String(), test.filename) {
+			t.Errorf("allow output missing rule/path:\n%s", stdout.String())
+		}
+		data, err := os.ReadFile(test.filename)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), "id: "+test.wantID) || !strings.Contains(string(data), "action: allow") {
+			t.Errorf("exception not written to %s:\n%s", test.filename, data)
+		}
+		engine, err := policy.Load(project, home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decision := engine.Evaluate(policy.Event{Argv: test.command})
+		if decision.Action != policy.Allow || decision.RuleID != test.wantID || decision.Layer != test.layer {
+			t.Errorf("Evaluate(%v) = %#v", test.command, decision)
+		}
+	}
+}
+
+func TestAllowSessionUsesLatestOrExplicitSession(t *testing.T) {
+	home := t.TempDir()
+	store, err := trace.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sessionID := range []string{"old-session", "latest-session"} {
+		event := trace.Event{SessionID: sessionID, Source: "shim", ActionType: "exec", Decision: "allow"}
+		if err := store.Append(&event); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	store.Close()
+
+	getenv := env(map[string]string{"HARDNO_HOME": home, "HARDNO_PROJECT_DIR": t.TempDir(), "NO_COLOR": "1"})
+	for _, test := range []struct {
+		args      []string
+		sessionID string
+		ruleID    string
+	}{
+		{args: []string{"allow", "builtin.npm-publish", "--session"}, sessionID: "latest-session", ruleID: "builtin.npm-publish"},
+		{args: []string{"allow", "builtin.git-reset-hard", "--session", "old-session"}, sessionID: "old-session", ruleID: "builtin.git-reset-hard"},
+	} {
+		var stdout, stderr bytes.Buffer
+		code := cli.Run(test.args, cli.Streams{Stdout: &stdout, Stderr: &stderr}, getenv)
+		if code != 0 || !strings.Contains(stdout.String(), test.sessionID) {
+			t.Fatalf("Run(%v)=%d stdout=%q stderr=%q", test.args, code, stdout.String(), stderr.String())
+		}
+	}
+
+	store, err = trace.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	for _, pair := range [][2]string{{"latest-session", "builtin.npm-publish"}, {"old-session", "builtin.git-reset-hard"}} {
+		allowed, err := store.SessionAllows(pair[0], pair[1])
+		if err != nil || !allowed {
+			t.Errorf("SessionAllows(%q, %q) = %v, %v", pair[0], pair[1], allowed, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, "policy.yaml")); !os.IsNotExist(err) {
+		t.Fatalf("session allowance unexpectedly wrote YAML: %v", err)
+	}
+}
+
+func TestAllowRejectsInvalidRuleAndScope(t *testing.T) {
+	getenv := env(map[string]string{"HARDNO_HOME": t.TempDir(), "HARDNO_PROJECT_DIR": t.TempDir()})
+	for _, test := range []struct {
+		args []string
+		want string
+	}{
+		{args: []string{"allow", "builtin.npm-publish"}, want: "requires one scope"},
+		{args: []string{"allow", "missing.rule", "--project"}, want: "unknown rule"},
+		{args: []string{"allow", "builtin.npm-publish", "--forever"}, want: "unknown scope"},
+	} {
+		var stdout, stderr bytes.Buffer
+		code := cli.Run(test.args, cli.Streams{Stdout: &stdout, Stderr: &stderr}, getenv)
+		if code != 2 || !strings.Contains(stderr.String(), test.want) {
+			t.Errorf("Run(%v)=%d stderr=%q, want %q", test.args, code, stderr.String(), test.want)
 		}
 	}
 }

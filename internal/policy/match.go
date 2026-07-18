@@ -94,6 +94,17 @@ func (e *Engine) Evaluate(event Event) Decision {
 	return Decision{Action: Allow, RuleName: "implicit allow", Layer: "implicit"}
 }
 
+func (e *Engine) RuleByID(id string) (Rule, bool) {
+	for _, layer := range e.layers {
+		for _, rule := range layer.rules {
+			if rule.rule.ID == id {
+				return rule.rule, true
+			}
+		}
+	}
+	return Rule{}, false
+}
+
 func (r compiledRule) matches(event Event) bool {
 	if r.command != nil && !r.command.MatchString(strings.Join(event.Argv, " ")) {
 		return false

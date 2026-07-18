@@ -59,6 +59,8 @@ func Run(args []string, streams Streams, getenv func(string) string) int {
 			return 2
 		}
 		return runExplain(streams, getenv, args[1])
+	case "allow":
+		return runAllow(args[1:], streams, getenv)
 	case "wrap":
 		if len(args) < 3 || args[1] != "--" {
 			fmt.Fprintln(streams.Stderr, "hardno: wrap requires: hardno wrap -- <agent command>")
@@ -91,6 +93,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  hardno status")
 	fmt.Fprintln(w, "  hardno log [session]")
 	fmt.Fprintln(w, "  hardno explain <receipt>")
+	fmt.Fprintln(w, "  hardno allow <rule-id> --session [session] | --project | --global")
 	fmt.Fprintln(w, "  hardno wrap -- <agent command>")
 }
 

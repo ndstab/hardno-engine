@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/ndstab/hardno-engine/internal/heuristic"
 	"github.com/ndstab/hardno-engine/internal/policy"
 	"github.com/ndstab/hardno-engine/internal/trace"
 )
@@ -60,14 +61,30 @@ func Run(name string, args []string, getenv func(string) string, stdout, stderr 
 	if err != nil {
 		event := makeTraceEvent(getenv, sessionID, argv, policyEvent, policy.Decision{
 			Action: policy.Allow, RuleID: "internal.policy-load", RuleName: "Policy load failure", Reason: err.Error(),
-		})
+		}, "", nil)
 		event.Decision = "error-open"
 		_ = store.Append(&event)
 		store.Close()
 		return failOpen(realBinary, name, args, fmt.Errorf("policy: %w", err), nil, stderr)
 	}
 	decision := engine.Evaluate(policyEvent)
-	event := makeTraceEvent(getenv, sessionID, argv, policyEvent, decision)
+	originalRuleID := decision.RuleID
+	if originalRuleID != "" {
+		allowed, allowanceErr := store.SessionAllows(sessionID, originalRuleID)
+		if allowanceErr != nil {
+			store.Close()
+			return failOpen(realBinary, name, args, fmt.Errorf("session allowance query: %w", allowanceErr), nil, stderr)
+		}
+		if allowed {
+			decision = policy.Decision{
+				Action: policy.Allow, RuleID: "session.allow." + originalRuleID,
+				RuleName: "Session exception", Reason: "the user allowed this rule for the current session", Layer: "session",
+			}
+		}
+	}
+	signals := heuristic.Analyze(policyEvent)
+	decision = heuristic.ApplyShimDecision(decision, signals)
+	event := makeTraceEvent(getenv, sessionID, argv, policyEvent, decision, originalRuleID, signals)
 	if err := store.Append(&event); err != nil {
 		store.Close()
 		return failOpen(realBinary, name, args, fmt.Errorf("trace append: %w", err), nil, stderr)
@@ -80,24 +97,30 @@ func Run(name string, args []string, getenv func(string) string, stdout, stderr 
 	case policy.Deny, policy.Ask:
 		printDenial(stderr, getenv, argv, policyEvent, decision, event.ID)
 		return 126
+	case policy.Warn:
+		printWarning(stderr, getenv, argv, decision, signals, event.ID)
+		return execReal(realBinary, name, args, stderr)
 	default:
 		return execReal(realBinary, name, args, stderr)
 	}
 }
 
-func makeTraceEvent(getenv func(string) string, sessionID string, argv []string, source policy.Event, decision policy.Decision) trace.Event {
+func makeTraceEvent(getenv func(string) string, sessionID string, argv []string, source policy.Event, decision policy.Decision, originalRuleID string, signals []trace.Signal) trace.Event {
 	return trace.Event{
-		SessionID:  sessionID,
-		Source:     "shim",
-		Agent:      getenv("HARDNO_AGENT"),
-		ActionType: "exec",
-		Argv:       argv,
-		Domain:     source.Domain,
-		Decision:   string(decision.Action),
-		RuleID:     decision.RuleID,
-		RuleName:   decision.RuleName,
-		Reason:     decision.Reason,
-		WorkingDir: source.WorkingDir,
+		SessionID:      sessionID,
+		Source:         "shim",
+		Agent:          getenv("HARDNO_AGENT"),
+		ActionType:     "exec",
+		Argv:           argv,
+		Domain:         source.Domain,
+		Decision:       string(decision.Action),
+		RuleID:         decision.RuleID,
+		OriginalRuleID: originalRuleID,
+		RuleName:       decision.RuleName,
+		Reason:         decision.Reason,
+		PolicyLayer:    decision.Layer,
+		Signals:        signals,
+		WorkingDir:     source.WorkingDir,
 	}
 }
 
@@ -124,10 +147,26 @@ func printDenial(w io.Writer, getenv func(string) string, argv []string, event p
 	fmt.Fprintf(w, "%sRule:%s      %s (%s)\n", bold, reset, decision.RuleName, decision.RuleID)
 	fmt.Fprintf(w, "%sAttempted:%s %s\n", bold, reset, strings.Join(argv, " "))
 	fmt.Fprintf(w, "%sWhy:%s       %s\n", bold, reset, decision.Reason)
-	if event.Domain != "" && event.NewDomain {
-		fmt.Fprintf(w, "%sSignal:%s    %s is new to this project's trace\n", bold, reset, event.Domain)
+	for _, signal := range heuristic.Analyze(event) {
+		fmt.Fprintf(w, "%sSignal:%s    %s — %s\n", bold, reset, signal.Title, signal.Detail)
 	}
 	fmt.Fprintf(w, "%sReceipt:%s   %s · run hardno log %s\n\n", bold, reset, eventID, getenv("HARDNO_SESSION_ID"))
+}
+
+func printWarning(w io.Writer, getenv func(string) string, argv []string, decision policy.Decision, signals []trace.Signal, eventID string) {
+	yellow, bold, reset := "\x1b[33m", "\x1b[1m", "\x1b[0m"
+	if getenv("NO_COLOR") != "" {
+		yellow, bold, reset = "", "", ""
+	}
+	fmt.Fprintf(w, "\n%s%s⚠ hardno · WARNING%s\n", yellow, bold, reset)
+	fmt.Fprintf(w, "%sAttempted:%s %s\n", bold, reset, strings.Join(argv, " "))
+	if decision.Reason != "" {
+		fmt.Fprintf(w, "%sWhy:%s       %s\n", bold, reset, decision.Reason)
+	}
+	for _, signal := range signals {
+		fmt.Fprintf(w, "%sSignal:%s    %s — %s\n", bold, reset, signal.Title, signal.Detail)
+	}
+	fmt.Fprintf(w, "%sReceipt:%s   %s · run hardno explain %s\n\n", bold, reset, eventID, eventID[:8])
 }
 
 func extractDomain(argv []string) string {

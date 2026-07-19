@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/ndstab/hardno-engine/internal/compat"
 	"github.com/ndstab/hardno-engine/internal/policy"
 	"github.com/ndstab/hardno-engine/internal/trace"
 )
@@ -22,6 +23,18 @@ func runStatus(streams Streams, getenv func(string) string) int {
 	printLayerStatus(streams.Stdout, "project", filepath.Join(project, ".hardno.yaml"))
 	printLayerStatus(streams.Stdout, "user", filepath.Join(home, "policy.yaml"))
 	fmt.Fprintf(streams.Stdout, "  built-in  active (%d rules)\n", builtinProtectionCount())
+	settings := compatibilitySettingsPath(getenv)
+	installed, err := compat.Installed(settings)
+	if err != nil {
+		fmt.Fprintf(streams.Stdout, "  compatibility hooks  invalid (%s)\n", settings)
+		fmt.Fprintf(streams.Stderr, "hardno: inspect compatibility hooks: %v\n", err)
+		return 1
+	}
+	state := "absent"
+	if installed {
+		state = "installed"
+	}
+	fmt.Fprintf(streams.Stdout, "  compatibility hooks  %s (%s)\n", state, settings)
 
 	store, err := trace.Open(home)
 	if err != nil {

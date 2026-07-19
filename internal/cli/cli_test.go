@@ -426,6 +426,111 @@ func TestHookCommandRejectsInvalidArguments(t *testing.T) {
 	}
 }
 
+func TestCompatibilityInstallStatusUninstallLifecycle(t *testing.T) {
+	root := t.TempDir()
+	home := filepath.Join(root, ".hardno")
+	project := filepath.Join(root, "project")
+	settings := filepath.Join(root, ".claude", "settings.json")
+	if err := os.MkdirAll(project, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	getenv := env(map[string]string{
+		"HARDNO_HOME":            home,
+		"HARDNO_PROJECT_DIR":     project,
+		"HARDNO_CLAUDE_SETTINGS": settings,
+		"NO_COLOR":               "1",
+	})
+
+	var stdout, stderr bytes.Buffer
+	code := cli.Run([]string{"install", "claude"}, cli.Streams{Stdout: &stdout, Stderr: &stderr}, getenv)
+	if code != 0 || stderr.Len() != 0 {
+		t.Fatalf("install=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	for _, want := range []string{"Installed hardno compatibility hooks", settings, "No agent, SDK, or model dependency was installed"} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("install output missing %q:\n%s", want, stdout.String())
+		}
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code = cli.Run([]string{"status"}, cli.Streams{Stdout: &stdout, Stderr: &stderr}, getenv)
+	if code != 0 || !strings.Contains(stdout.String(), "compatibility hooks  installed") || !strings.Contains(stdout.String(), settings) {
+		t.Fatalf("status=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code = cli.Run([]string{"install", "claude"}, cli.Streams{Stdout: &stdout, Stderr: &stderr}, getenv)
+	if code != 0 || !strings.Contains(stdout.String(), "already installed") {
+		t.Fatalf("second install=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code = cli.Run([]string{"uninstall", "claude"}, cli.Streams{Stdout: &stdout, Stderr: &stderr}, getenv)
+	if code != 0 || !strings.Contains(stdout.String(), "Removed hardno compatibility hooks") {
+		t.Fatalf("uninstall=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code = cli.Run([]string{"status"}, cli.Streams{Stdout: &stdout, Stderr: &stderr}, getenv)
+	if code != 0 || !strings.Contains(stdout.String(), "compatibility hooks  absent") {
+		t.Fatalf("status after uninstall=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+}
+
+func TestCompatibilityLifecycleRejectsInvalidArguments(t *testing.T) {
+	for _, args := range [][]string{
+		{"install"}, {"install", "other"}, {"install", "claude", "extra"},
+		{"uninstall"}, {"uninstall", "other"}, {"uninstall", "claude", "extra"},
+	} {
+		var stdout, stderr bytes.Buffer
+		code := cli.Run(args, cli.Streams{Stdout: &stdout, Stderr: &stderr}, env(map[string]string{}))
+		if code != 2 || !strings.Contains(stderr.String(), "hardno "+args[0]) || stdout.Len() != 0 {
+			t.Errorf("Run(%v)=%d stdout=%q stderr=%q", args, code, stdout.String(), stderr.String())
+		}
+	}
+}
+
+func TestCompatibilityLifecycleRefusesMalformedSettings(t *testing.T) {
+	filename := filepath.Join(t.TempDir(), "settings.json")
+	original := []byte(`{"hooks": [`)
+	if err := os.WriteFile(filename, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	getenv := env(map[string]string{"HARDNO_CLAUDE_SETTINGS": filename})
+	for _, args := range [][]string{{"install", "claude"}, {"uninstall", "claude"}} {
+		var stdout, stderr bytes.Buffer
+		code := cli.Run(args, cli.Streams{Stdout: &stdout, Stderr: &stderr}, getenv)
+		if code != 1 || !strings.Contains(stderr.String(), "parse compatibility settings") {
+			t.Errorf("Run(%v)=%d stderr=%q", args, code, stderr.String())
+		}
+		data, err := os.ReadFile(filename)
+		if err != nil || !bytes.Equal(data, original) {
+			t.Fatalf("malformed settings changed after %v: %q, %v", args, data, err)
+		}
+	}
+}
+
+func TestStatusReportsInvalidCompatibilitySettings(t *testing.T) {
+	root := t.TempDir()
+	settings := filepath.Join(root, "settings.json")
+	if err := os.WriteFile(settings, []byte(`{"hooks": [`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := cli.Run([]string{"status"}, cli.Streams{Stdout: &stdout, Stderr: &stderr}, env(map[string]string{
+		"HARDNO_HOME":            filepath.Join(root, ".hardno"),
+		"HARDNO_PROJECT_DIR":     filepath.Join(root, "project"),
+		"HARDNO_CLAUDE_SETTINGS": settings,
+	}))
+	if code != 1 || !strings.Contains(stdout.String(), "compatibility hooks  invalid") || !strings.Contains(stderr.String(), "parse compatibility settings") {
+		t.Fatalf("status=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+}
+
 func env(values map[string]string) func(string) string {
 	return func(key string) string { return values[key] }
 }

@@ -63,6 +63,18 @@ func Run(args []string, streams Streams, getenv func(string) string) int {
 		return runAllow(args[1:], streams, getenv)
 	case "hook":
 		return runHook(args[1:], streams, getenv)
+	case "install":
+		if len(args) != 2 || args[1] != "claude" {
+			fmt.Fprintln(streams.Stderr, "hardno install: expected hardno install claude")
+			return 2
+		}
+		return runCompatibilityInstall(streams, getenv)
+	case "uninstall":
+		if len(args) != 2 || args[1] != "claude" {
+			fmt.Fprintln(streams.Stderr, "hardno uninstall: expected hardno uninstall claude")
+			return 2
+		}
+		return runCompatibilityUninstall(streams, getenv)
 	case "wrap":
 		if len(args) < 3 || args[1] != "--" {
 			fmt.Fprintln(streams.Stderr, "hardno: wrap requires: hardno wrap -- <agent command>")
@@ -97,6 +109,8 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  hardno explain <receipt>")
 	fmt.Fprintln(w, "  hardno allow <rule-id> --session [session] | --project | --global")
 	fmt.Fprintln(w, "  hardno hook [--protocol hardno-claude-v1]")
+	fmt.Fprintln(w, "  hardno install claude")
+	fmt.Fprintln(w, "  hardno uninstall claude")
 	fmt.Fprintln(w, "  hardno wrap -- <agent command>")
 }
 

@@ -19,6 +19,7 @@ type recordedEvent struct {
 	Argv        []string         `json:"argv"`
 	Decision    string           `json:"decision"`
 	RuleID      string           `json:"rule_id"`
+	Source      string           `json:"source"`
 	PolicyLayer string           `json:"policy_layer"`
 	Signals     []map[string]any `json:"signals"`
 }

@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -375,6 +376,52 @@ func TestAllowRejectsInvalidRuleAndScope(t *testing.T) {
 		code := cli.Run(test.args, cli.Streams{Stdout: &stdout, Stderr: &stderr}, getenv)
 		if code != 2 || !strings.Contains(stderr.String(), test.want) {
 			t.Errorf("Run(%v)=%d stderr=%q, want %q", test.args, code, stderr.String(), test.want)
+		}
+	}
+}
+
+func TestHookCommandRoutesProtocolJSON(t *testing.T) {
+	project := t.TempDir()
+	home := filepath.Join(t.TempDir(), ".hardno")
+	input, err := os.ReadFile(filepath.Join("..", "hook", "testdata", "pretool_pipe.in.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	input = bytes.ReplaceAll(input, []byte("$PROJECT"), []byte(project))
+	for _, args := range [][]string{{"hook"}, {"hook", "--protocol", "hardno-claude-v1"}} {
+		var stdout, stderr bytes.Buffer
+		code := cli.Run(args, cli.Streams{Stdin: bytes.NewReader(input), Stdout: &stdout, Stderr: &stderr}, env(map[string]string{
+			"HARDNO_HOME":        home,
+			"HARDNO_PROJECT_DIR": project,
+		}))
+		if code != 0 || stderr.Len() != 0 {
+			t.Fatalf("Run(%v)=%d stderr=%q", args, code, stderr.String())
+		}
+		var response struct {
+			HookSpecificOutput struct {
+				PermissionDecision string `json:"permissionDecision"`
+			} `json:"hookSpecificOutput"`
+		}
+		if err := json.Unmarshal(stdout.Bytes(), &response); err != nil {
+			t.Fatalf("hook output is not JSON: %q: %v", stdout.String(), err)
+		}
+		if response.HookSpecificOutput.PermissionDecision != "deny" {
+			t.Fatalf("hook response = %#v", response)
+		}
+	}
+}
+
+func TestHookCommandRejectsInvalidArguments(t *testing.T) {
+	for _, args := range [][]string{
+		{"hook", "extra"},
+		{"hook", "--protocol"},
+		{"hook", "--protocol", "unknown"},
+		{"hook", "--protocol", "hardno-claude-v1", "extra"},
+	} {
+		var stdout, stderr bytes.Buffer
+		code := cli.Run(args, cli.Streams{Stdin: strings.NewReader("{}"), Stdout: &stdout, Stderr: &stderr}, env(map[string]string{}))
+		if code != 2 || !strings.Contains(stderr.String(), "hardno hook") || stdout.Len() != 0 {
+			t.Errorf("Run(%v)=%d stdout=%q stderr=%q", args, code, stdout.String(), stderr.String())
 		}
 	}
 }

@@ -251,6 +251,36 @@ func TestQueriesSessionsNewestFirst(t *testing.T) {
 	}
 }
 
+func TestRecentExternalDomainIsSessionScopedAndTimeBound(t *testing.T) {
+	store, err := trace.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	base := time.Date(2026, 7, 19, 12, 0, 0, 0, time.UTC)
+	events := []trace.Event{
+		{Timestamp: base.Add(-10 * time.Minute), SessionID: "session-a", Source: "hook", ActionType: "network", Domain: "stale.example", Decision: "ask", RuleID: "builtin.new-domain"},
+		{Timestamp: base.Add(-2 * time.Minute), SessionID: "session-a", Source: "hook", ActionType: "network", Domain: "recent.example", Decision: "ask", RuleID: "builtin.new-domain"},
+		{Timestamp: base.Add(-time.Minute), SessionID: "session-b", Source: "hook", ActionType: "network", Domain: "other-session.example", Decision: "ask", RuleID: "builtin.new-domain"},
+		{Timestamp: base, SessionID: "session-a", Source: "hook", ActionType: "network", Domain: "known.example", Decision: "allow"},
+	}
+	for i := range events {
+		if err := store.Append(&events[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	domain, found, err := store.RecentExternalDomain("session-a", base.Add(-5*time.Minute))
+	if err != nil || !found || domain != "recent.example" {
+		t.Fatalf("RecentExternalDomain(recent) = %q, %v, %v; want recent.example, true, nil", domain, found, err)
+	}
+	domain, found, err = store.RecentExternalDomain("session-a", base.Add(-time.Minute))
+	if err != nil || found || domain != "" {
+		t.Fatalf("RecentExternalDomain(stale) = %q, %v, %v; want empty, false, nil", domain, found, err)
+	}
+}
+
 func TestAppendSuppliesTimestampWhenMissing(t *testing.T) {
 	store, err := trace.Open(t.TempDir())
 	if err != nil {

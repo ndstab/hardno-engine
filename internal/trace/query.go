@@ -152,3 +152,25 @@ func (s *Store) HasDomain(domain string) (bool, error) {
 	}
 	return count > 0, nil
 }
+
+func (s *Store) RecentExternalDomain(sessionID string, since time.Time) (string, bool, error) {
+	var domain string
+	err := s.db.QueryRow(`
+		SELECT domain
+		FROM events
+		WHERE session_id = ?
+			AND source = 'hook'
+			AND action_type = 'network'
+			AND rule_id = 'builtin.new-domain'
+			AND domain <> ''
+			AND timestamp >= ?
+		ORDER BY timestamp DESC
+		LIMIT 1`, sessionID, since.UTC().Format(time.RFC3339Nano)).Scan(&domain)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("query recent external domain: %w", err)
+	}
+	return domain, true, nil
+}

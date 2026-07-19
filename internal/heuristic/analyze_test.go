@@ -1,6 +1,7 @@
 package heuristic_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/ndstab/hardno-engine/internal/heuristic"
@@ -41,6 +42,42 @@ func TestAnalyze(t *testing.T) {
 				if !seen[id] {
 					t.Errorf("signal %q missing from %#v", id, got)
 				}
+			}
+		})
+	}
+}
+
+func TestAnalyzeWithRecentExternalContent(t *testing.T) {
+	tests := []struct {
+		name    string
+		event   policy.Event
+		context heuristic.Context
+		wantID  string
+	}{
+		{
+			name:    "execution after external fetch",
+			event:   policy.Event{ActionType: "exec", Argv: []string{"go test ./..."}},
+			context: heuristic.Context{RecentExternalDomain: "docs.example"},
+			wantID:  "injection.external-content-execution",
+		},
+		{
+			name:    "network event is not later execution",
+			event:   policy.Event{ActionType: "network", Domain: "docs.example"},
+			context: heuristic.Context{RecentExternalDomain: "docs.example"},
+		},
+		{name: "execution without external context", event: policy.Event{ActionType: "exec", Argv: []string{"go test ./..."}}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := heuristic.AnalyzeWithContext(test.event, test.context)
+			if test.wantID == "" {
+				if len(got) != 0 {
+					t.Fatalf("AnalyzeWithContext() = %#v, want no signals", got)
+				}
+				return
+			}
+			if len(got) != 1 || got[0].ID != test.wantID || !strings.Contains(got[0].Detail, "docs.example") {
+				t.Fatalf("AnalyzeWithContext() = %#v, want %q with domain detail", got, test.wantID)
 			}
 		})
 	}

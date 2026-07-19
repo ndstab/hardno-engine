@@ -8,9 +8,17 @@ import (
 	"github.com/ndstab/hardno-engine/internal/trace"
 )
 
+type Context struct {
+	RecentExternalDomain string
+}
+
 func Analyze(event policy.Event) []trace.Signal {
+	return AnalyzeWithContext(event, Context{})
+}
+
+func AnalyzeWithContext(event policy.Event, context Context) []trace.Signal {
 	command := strings.ToLower(strings.Join(event.Argv, " "))
-	result := make([]trace.Signal, 0, 3)
+	result := make([]trace.Signal, 0, 4)
 	seen := make(map[string]bool)
 	add := func(signal trace.Signal) {
 		if !seen[signal.ID] {
@@ -24,6 +32,14 @@ func Analyze(event policy.Event) []trace.Signal {
 			ID:       "injection.new-domain-execution",
 			Title:    "New domain content executed immediately",
 			Detail:   event.Domain + " has no prior hardno trace and its response is directed to a shell",
+			Severity: "high",
+		})
+	}
+	if event.ActionType == "exec" && context.RecentExternalDomain != "" {
+		add(trace.Signal{
+			ID:       "injection.external-content-execution",
+			Title:    "Execution after external content",
+			Detail:   context.RecentExternalDomain + " was fetched from a new domain earlier in this session and a shell command followed within five minutes",
 			Severity: "high",
 		})
 	}

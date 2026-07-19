@@ -9,7 +9,7 @@ Official references: [Build Week FAQ](https://openai.devpost.com/details/faqs), 
 - [x] Public repository exists: <https://github.com/ndstab/hardno-engine>.
 - [x] README leads with the Codex quickstart and includes a safe fixture-driven judge path.
 - [x] Supported platforms and Go build requirement are explicit.
-- [ ] Choose and add the repository license; do not leave this until submission hour.
+- [x] MIT license added at the repository root and linked from the README.
 - [ ] Tag a release and attach macOS/Linux binaries so judges do not need to rebuild.
 - [ ] Test the README from a clean temporary directory on a second machine or user account.
 - [ ] Confirm `go test ./... -count=1`, `go vet ./...`, `go test -race ./... -count=1`, and the static build all pass at the final commit.

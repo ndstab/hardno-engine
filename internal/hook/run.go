@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/ndstab/hardno-engine/internal/heuristic"
 	"github.com/ndstab/hardno-engine/internal/policy"
@@ -13,6 +14,7 @@ import (
 )
 
 const defaultMaxInputBytes int64 = 1 << 20
+const externalContentWindow = 5 * time.Minute
 
 type Options struct {
 	Home          string
@@ -72,6 +74,17 @@ func Run(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opts Op
 		}
 		event.NewDomain = !seen
 	}
+	heuristicContext := heuristic.Context{}
+	if event.ActionType == "exec" {
+		domain, found, err := store.RecentExternalDomain(input.SessionID, time.Now().UTC().Add(-externalContentWindow))
+		if err != nil {
+			store.Close()
+			return failClosed(stdout, stderr, fmt.Sprintf("could not query recent external content: %v", err))
+		}
+		if found {
+			heuristicContext.RecentExternalDomain = domain
+		}
+	}
 
 	engine, err := policy.Load(projectDir, opts.Home)
 	if err != nil {
@@ -96,7 +109,7 @@ func Run(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opts Op
 			}
 		}
 	}
-	signals := heuristic.Analyze(event)
+	signals := heuristic.AnalyzeWithContext(event, heuristicContext)
 	decision = heuristic.ApplyHookDecision(decision, signals)
 	receipt := makeTraceEvent(input, event, decision, originalRuleID, signals)
 	if err := store.Append(&receipt); err != nil {

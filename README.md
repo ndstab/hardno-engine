@@ -59,7 +59,7 @@ The built-in rules cover deliberately high-signal actions:
 - writes to credential, private-key, and shell-startup files;
 - first-seen network domains.
 
-Deterministic injection heuristics also flag suspicious encoding, instruction-override language, credential requests, and destructive command combinations. Because false positives are possible, heuristic-only findings require review instead of silently hard-blocking the action.
+Deterministic injection heuristics flag new-domain content executed immediately by a shell, execution shortly after a new-domain `WebFetch` in the same session, Base64-decoded execution, and writes that create sensitive credential or shell-startup persistence. Because false positives are possible, heuristic-only findings require review instead of silently hard-blocking the action.
 
 ## One core, two frontends
 
@@ -158,3 +158,6 @@ The product was described almost verbatim in an Ask HN request for “a runtime 
 
 hardno-engine was built with Codex + GPT-5.6 for the OpenAI Build Week Developer Tools track. The implementation history preserves the design decisions, red-green test slices, and working milestones from the Codex session. The name is a small nod to Hadron Engine: that ability powers up a future Pokémon; hardno-engine powers down an AI agent's worst ideas.
 
+## License
+
+[MIT](LICENSE)

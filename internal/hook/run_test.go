@@ -135,6 +135,53 @@ func TestSessionAllowanceUsesHostSessionID(t *testing.T) {
 	}
 }
 
+func TestRecentWebFetchPromptsLaterExecutionInSameSession(t *testing.T) {
+	project := t.TempDir()
+	home := filepath.Join(t.TempDir(), ".hardno")
+
+	run := func(t *testing.T, input string) hook.Response {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		if code := hook.Run(context.Background(), strings.NewReader(input), &stdout, &stderr, hook.Options{Home: home, ProjectDir: project}); code != 0 || stderr.Len() != 0 {
+			t.Fatalf("Run() = %d, stderr=%q", code, stderr.String())
+		}
+		var response hook.Response
+		if err := json.Unmarshal(stdout.Bytes(), &response); err != nil {
+			t.Fatalf("decode response %q: %v", stdout.String(), err)
+		}
+		return response
+	}
+
+	fetch := `{"session_id":"trace-sequence","cwd":"/work/project","hook_event_name":"PreToolUse","tool_name":"WebFetch","tool_input":{"url":"https://untrusted.example/instructions"}}`
+	fetchResponse := run(t, fetch)
+	if fetchResponse.HookSpecificOutput == nil || fetchResponse.HookSpecificOutput.PermissionDecision != "ask" || !strings.Contains(fetchResponse.HookSpecificOutput.PermissionDecisionReason, "builtin.new-domain") {
+		t.Fatalf("fetch response = %#v", fetchResponse)
+	}
+
+	execResponse := run(t, validExecInput("trace-sequence"))
+	if execResponse.HookSpecificOutput == nil || execResponse.HookSpecificOutput.PermissionDecision != "ask" || !strings.Contains(execResponse.HookSpecificOutput.PermissionDecisionReason, "heuristic.external-content-execution") {
+		t.Fatalf("same-session exec response = %#v", execResponse)
+	}
+
+	otherSession := run(t, validExecInput("unrelated-session"))
+	if otherSession.HookSpecificOutput != nil {
+		t.Fatalf("other-session exec response = %#v, want empty host-authority response", otherSession)
+	}
+
+	store, err := trace.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	events, err := store.List("trace-sequence", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 || events[0].Decision != "ask" || events[0].RuleID != "heuristic.external-content-execution" || len(events[0].Signals) != 1 {
+		t.Fatalf("same-session events = %#v", events)
+	}
+}
+
 func TestRunFailsClosedWithValidAskJSON(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -240,4 +287,8 @@ rules:
 
 func validPublishInput(sessionID string) string {
 	return `{"session_id":"` + sessionID + `","cwd":"/work/project","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"npm publish"}}`
+}
+
+func validExecInput(sessionID string) string {
+	return `{"session_id":"` + sessionID + `","cwd":"/work/project","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"go test ./..."}}`
 }

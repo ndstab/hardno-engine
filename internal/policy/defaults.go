@@ -37,6 +37,7 @@ func BuiltinLayer() Layer {
 		{ID: "builtin.credential-write.pem", Name: "Private key write", Action: Ask, Reason: "private key files contain sensitive credentials", Match: Matcher{Path: "**/*.pem"}},
 		{ID: "builtin.credential-write.ssh", Name: "SSH credential write", Action: Ask, Reason: "SSH key files contain sensitive credentials", Match: Matcher{Path: "**/.ssh/id_rsa*"}},
 		{ID: "builtin.credential-write.cloud", Name: "Cloud credential write", Action: Ask, Reason: "cloud credential files control account access", Match: Matcher{Path: "**/.aws/credentials"}},
+		{ID: "builtin.credential-write.gcloud", Name: "Google Cloud credential write", Action: Ask, Reason: "Google Cloud credential files control account access", Match: Matcher{Path: "**/.config/gcloud/**"}},
 		{
 			ID: "builtin.shell-rc-write", Name: "Shell startup file write", Action: Ask,
 			Reason: "shell startup changes execute in future terminal sessions",

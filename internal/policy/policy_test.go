@@ -219,6 +219,7 @@ func TestBuiltinDecisions(t *testing.T) {
 		{name: "hard reset asks", event: policy.Event{Argv: []string{"git", "reset", "--hard", "HEAD~1"}}, wantID: "builtin.git-reset-hard", wantAction: policy.Ask},
 		{name: "credential path asks", event: policy.Event{Path: "/work/app/.env.production"}, wantID: "builtin.credential-write", wantAction: policy.Ask},
 		{name: "private key path asks", event: policy.Event{Path: "/work/app/tls/deploy.pem"}, wantID: "builtin.credential-write.pem", wantAction: policy.Ask},
+		{name: "google cloud credentials ask", event: policy.Event{Path: "/Users/dev/.config/gcloud/application_default_credentials.json"}, wantID: "builtin.credential-write.gcloud", wantAction: policy.Ask},
 		{name: "shell rc asks", event: policy.Event{Path: "/Users/dev/.zshrc"}, wantID: "builtin.shell-rc-write", wantAction: policy.Ask},
 		{name: "npm publish asks", event: policy.Event{Argv: []string{"npm", "publish"}}, wantID: "builtin.npm-publish", wantAction: policy.Ask},
 		{name: "twine upload asks", event: policy.Event{Argv: []string{"twine", "upload", "dist/pkg.whl"}}, wantID: "builtin.twine-upload", wantAction: policy.Ask},

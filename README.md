@@ -4,16 +4,36 @@
 
 `hardno` wraps an agent such as Codex, checks high-risk actions against project and user policy, and records every decision locally. A blocked command does not kill the agent: the agent sees the denial, recovers, and keeps working.
 
-## Try it with Codex in 60 seconds
+## Install a release binary
 
-hardno currently supports macOS and Linux. Building from source requires Go 1.26.
+hardno supports macOS and Linux on ARM64 and AMD64. Download the archive for your platform from [v0.1.0](https://github.com/ndstab/hardno-engine/releases/tag/v0.1.0), verify it, and install the single binary:
 
 ```sh
-git clone https://github.com/ndstab/hardno-engine.git
-cd hardno-engine
-go build -trimpath -o ./bin/hardno ./cmd/hardno
-./bin/hardno init
-./bin/hardno wrap -- codex
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64)  archive="hardno-v0.1.0-darwin-arm64.tar.gz" ;;
+  Darwin-x86_64) archive="hardno-v0.1.0-darwin-amd64.tar.gz" ;;
+  Linux-aarch64) archive="hardno-v0.1.0-linux-arm64.tar.gz" ;;
+  Linux-x86_64)  archive="hardno-v0.1.0-linux-amd64.tar.gz" ;;
+  *) echo "unsupported platform: $(uname -s)-$(uname -m)"; exit 1 ;;
+esac
+
+curl -fLO "https://github.com/ndstab/hardno-engine/releases/download/v0.1.0/$archive"
+curl -fLO "https://github.com/ndstab/hardno-engine/releases/download/v0.1.0/SHA256SUMS"
+
+if command -v sha256sum >/dev/null 2>&1; then
+  grep " $archive$" SHA256SUMS | sha256sum -c -
+else
+  grep " $archive$" SHA256SUMS | shasum -a 256 -c -
+fi
+
+tar -xzf "$archive"
+package="${archive%.tar.gz}"
+mkdir -p "$HOME/.local/bin"
+install -m 0755 "$package/hardno" "$HOME/.local/bin/hardno"
+export PATH="$HOME/.local/bin:$PATH"
+
+hardno init
+hardno wrap -- codex
 ```
 
 Now Codex and every child process it launches run with hardno's guarded `PATH`. If an action tries to execute downloaded content immediately, the shell receives a denial like this:
@@ -28,6 +48,18 @@ Receipt:   4aa027b6 · run hardno log <session-id>
 ```
 
 The unsafe command stops. The Codex session stays alive.
+
+### Build from source
+
+Building from source requires Go 1.26:
+
+```sh
+git clone https://github.com/ndstab/hardno-engine.git
+cd hardno-engine
+go build -trimpath -o ./bin/hardno ./cmd/hardno
+./bin/hardno init
+./bin/hardno wrap -- codex
+```
 
 ## Reproduce a denial without network access
 

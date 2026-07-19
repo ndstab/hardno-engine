@@ -10,10 +10,10 @@ Official references: [Build Week FAQ](https://openai.devpost.com/details/faqs), 
 - [x] README leads with the Codex quickstart and includes a safe fixture-driven judge path.
 - [x] Supported platforms and Go build requirement are explicit.
 - [x] MIT license added at the repository root and linked from the README.
-- [ ] Tag a release and attach macOS/Linux binaries so judges do not need to rebuild.
-- [ ] Test the README from a clean temporary directory on a second machine or user account.
-- [ ] Confirm `go test ./... -count=1`, `go vet ./...`, `go test -race ./... -count=1`, and the static build all pass at the final commit.
-- [ ] Confirm the public repository contains no credentials, private paths, temporary artifacts, or unlicensed third-party assets.
+- [x] Published `v0.1.0` with checksum-protected macOS/Linux binaries for ARM64 and AMD64.
+- [x] Tested the public release from a clean temporary directory using unauthenticated downloads: checksum, init, deny, and trace receipt passed.
+- [x] Confirmed `go test ./... -count=1`, `go vet ./...`, `go test -race ./... -count=1`, and the static build pass at the frozen release commit.
+- [x] Confirmed the public repository contains no credentials, private paths, temporary artifacts, or unlicensed third-party assets.
 
 ## Demo video
 

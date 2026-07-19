@@ -85,3 +85,40 @@ func TestApplyShimDecisionPreservesExplicitAllowanceIdentity(t *testing.T) {
 		t.Fatalf("ApplyShimDecision()=%#v", got)
 	}
 }
+
+func TestApplyHookDecision(t *testing.T) {
+	signal := trace.Signal{
+		ID:       "injection.obfuscated-execution",
+		Title:    "Obfuscated shell payload",
+		Detail:   "Base64-decoded content is passed to an execution primitive",
+		Severity: "high",
+	}
+	tests := []struct {
+		name       string
+		decision   policy.Decision
+		signals    []trace.Signal
+		wantAction policy.Action
+		wantRuleID string
+		wantLayer  string
+	}{
+		{name: "deny remains deny", decision: policy.Decision{Action: policy.Deny, RuleID: "deny.rule", Layer: "built-in"}, signals: []trace.Signal{signal}, wantAction: policy.Deny, wantRuleID: "deny.rule", wantLayer: "built-in"},
+		{name: "ask remains ask", decision: policy.Decision{Action: policy.Ask, RuleID: "ask.rule", Layer: "project"}, signals: []trace.Signal{signal}, wantAction: policy.Ask, wantRuleID: "ask.rule", wantLayer: "project"},
+		{name: "warn becomes ask", decision: policy.Decision{Action: policy.Warn, RuleID: "warn.rule", Layer: "built-in"}, wantAction: policy.Ask, wantRuleID: "warn.rule", wantLayer: "built-in"},
+		{name: "signaled implicit allow asks", decision: policy.Decision{Action: policy.Allow, Layer: "implicit"}, signals: []trace.Signal{signal}, wantAction: policy.Ask, wantRuleID: "heuristic.obfuscated-execution", wantLayer: "heuristic"},
+		{name: "clean implicit allow remains allow", decision: policy.Decision{Action: policy.Allow, Layer: "implicit"}, wantAction: policy.Allow, wantLayer: "implicit"},
+		{name: "clean explicit allow remains allow", decision: policy.Decision{Action: policy.Allow, RuleID: "allow.builtin.npm-publish", Layer: "project"}, wantAction: policy.Allow, wantRuleID: "allow.builtin.npm-publish", wantLayer: "project"},
+		{name: "signaled explicit allow asks with provenance", decision: policy.Decision{Action: policy.Allow, RuleID: "allow.builtin.pipe-to-shell", Layer: "project"}, signals: []trace.Signal{signal}, wantAction: policy.Ask, wantRuleID: "allow.builtin.pipe-to-shell", wantLayer: "project"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := heuristic.ApplyHookDecision(test.decision, test.signals)
+			if got.Action != test.wantAction || got.RuleID != test.wantRuleID || got.Layer != test.wantLayer {
+				t.Fatalf("ApplyHookDecision() = %#v, want action=%q rule=%q layer=%q", got, test.wantAction, test.wantRuleID, test.wantLayer)
+			}
+			if test.wantLayer == "heuristic" && (got.RuleName != signal.Title || got.Reason != signal.Detail) {
+				t.Fatalf("heuristic provenance = %#v, want title/detail from signal %#v", got, signal)
+			}
+		})
+	}
+}

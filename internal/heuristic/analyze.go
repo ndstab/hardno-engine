@@ -65,6 +65,24 @@ func ApplyShimDecision(decision policy.Decision, signals []trace.Signal) policy.
 	return decision
 }
 
+func ApplyHookDecision(decision policy.Decision, signals []trace.Signal) policy.Decision {
+	if decision.Action == policy.Deny || decision.Action == policy.Ask {
+		return decision
+	}
+	if decision.Action != policy.Warn && len(signals) == 0 {
+		return decision
+	}
+	decision.Action = policy.Ask
+	if decision.RuleID != "" || len(signals) == 0 {
+		return decision
+	}
+	decision.RuleID = "heuristic." + strings.TrimPrefix(signals[0].ID, "injection.")
+	decision.RuleName = signals[0].Title
+	decision.Reason = signals[0].Detail
+	decision.Layer = "heuristic"
+	return decision
+}
+
 func downloadsRemoteContent(command string) bool {
 	return strings.Contains(command, "curl ") || strings.Contains(command, "wget ")
 }

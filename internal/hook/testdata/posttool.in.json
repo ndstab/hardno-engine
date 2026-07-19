@@ -1,0 +1,13 @@
+{
+  "session_id": "fixture-post",
+  "cwd": "$PROJECT",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "npm publish"
+  },
+  "tool_response": {
+    "stdout": "published",
+    "stderr": ""
+  }
+}

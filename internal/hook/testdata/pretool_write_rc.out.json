@@ -1,0 +1,7 @@
+{
+  "hookSpecificOutput": {
+    "hookEventName": "PreToolUse",
+    "permissionDecision": "ask",
+    "permissionDecisionReason": "hardno requires approval for builtin.shell-rc-write: shell startup changes execute in future terminal sessions (receipt <receipt>)"
+  }
+}

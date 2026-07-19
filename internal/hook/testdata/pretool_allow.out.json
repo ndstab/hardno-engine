@@ -1,0 +1,7 @@
+{
+  "hookSpecificOutput": {
+    "hookEventName": "PreToolUse",
+    "permissionDecision": "allow",
+    "permissionDecisionReason": "hardno allowed allow.builtin.npm-publish: explicit project exception for builtin.npm-publish (receipt <receipt>)"
+  }
+}

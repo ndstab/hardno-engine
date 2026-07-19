@@ -1,0 +1,7 @@
+{
+  "hookSpecificOutput": {
+    "hookEventName": "PreToolUse",
+    "permissionDecision": "ask",
+    "permissionDecisionReason": "hardno requires approval for builtin.npm-publish: package publishing is an external irreversible side effect (receipt <receipt>)"
+  }
+}

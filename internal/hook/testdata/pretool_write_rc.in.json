@@ -1,0 +1,10 @@
+{
+  "session_id": "fixture-write-rc",
+  "cwd": "$PROJECT",
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Write",
+  "tool_input": {
+    "file_path": "/Users/dev/.zshrc",
+    "content": "export TOKEN=x"
+  }
+}

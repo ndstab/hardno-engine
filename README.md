@@ -171,6 +171,17 @@ hardno is a local enforcement layer, not a sandbox or a replacement for operatin
 
 Its goal is narrower and practical: make common high-impact mistakes interruptible, explainable, and reviewable while preserving normal agent autonomy.
 
+## Built with Codex + GPT-5.6
+
+hardno-engine was designed, implemented, tested, and released with **Codex and GPT-5.6** during OpenAI Build Week. They were used throughout the engineering process, not added as a final demonstration:
+
+- validating the problem statement, threat model, and demo-first milestone plan;
+- designing the Go architecture, policy precedence, trace format, and intentional fail-open/fail-closed boundaries;
+- implementing each feature through red-green test slices, including policy tables, scripted wrapped sessions, golden hook fixtures, and failure-mode tests;
+- diagnosing integration and sandbox behavior, reviewing specification gaps, and preparing the cross-platform release and submission documentation.
+
+Codex is also the primary workload hardno protects in the demo: `hardno wrap -- codex` lets GPT-5.6 continue working after hardno refuses one unsafe command. The shipped runtime itself remains deterministic and local—it does not call a model API or require an agent SDK.
+
 ## Development
 
 ```sh
@@ -188,7 +199,7 @@ Sonar's 2026 developer survey found that 96% of developers do not fully trust AI
 
 The product was described almost verbatim in an Ask HN request for “a runtime layer for AI agents that enforces execution boundaries” with traces, replay, and a hard no. ([Ask HN thread](https://news.ycombinator.com/item?id=46345827))
 
-hardno-engine was built with Codex + GPT-5.6 for the OpenAI Build Week Developer Tools track. The implementation history preserves the design decisions, red-green test slices, and working milestones from the Codex session. The name is a small nod to Hadron Engine: that ability powers up a future Pokémon; hardno-engine powers down an AI agent's worst ideas.
+The name is a small nod to Hadron Engine: that ability powers up a future Pokémon; hardno-engine powers down an AI agent's worst ideas.
 
 ## License
 
